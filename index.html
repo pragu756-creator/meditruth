@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>MediTruth — Medicine Safety for Patients</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <meta name="theme-color" content="#f6f8fb">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>MediTruth</h1>
+    <div class="header-actions">
+      <button id="themeToggle" title="Toggle dark mode">🌙</button>
+      <button id="largeTextBtn">A+</button>
+    </div>
+  </header>
+
+  <main id="app">
+    <section id="auth">
+      <div class="card">
+        <h2>Welcome</h2>
+        <form id="loginForm">
+          <label>Name <input type="text" id="name" placeholder="Letters and spaces only" pattern="[a-zA-Z\s]+" title="Name must contain only letters and spaces" required></label>
+          <label>Phone <input type="tel" id="phone" placeholder="10 digits only" pattern="[0-9]{10}" title="Phone must be exactly 10 digits" maxlength="10" inputmode="numeric" required></label>
+          <div class="row">
+            <button type="submit" class="btn primary">Sign In</button>
+            <button type="button" id="guestBtn" class="btn ghost">Continue as Guest</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section id="onboarding" class="hidden">
+      <div class="card">
+        <h2>Quick Onboarding</h2>
+        <ol>
+          <li>Upload medicine name & image</li>
+          <li>Understand risks and organ impacts</li>
+          <li>Get safety alerts and trusted sources</li>
+        </ol>
+        <button id="startAppBtn">Get Started</button>
+      </div>
+    </section>
+
+    <section id="mainApp" class="hidden">
+      <aside class="sidebar">
+        <div class="card">
+          <h3>Profile</h3>
+          <p id="profileName"><strong>Guest</strong></p>
+        </div>
+        <div class="card">
+          <h3>Upload Medicine</h3>
+          <form id="medForm">
+            <label>Medicine name <input id="medName" required></label>
+            <label>Photo <input id="medImage" type="file" accept="image/*"></label>
+            <button type="submit">Lookup</button>
+          </form>
+        </div>
+        <div class="card small">
+          <button id="logoutBtn">Logout</button>
+        </div>
+      </aside>
+
+      <section class="content">
+        <div id="resultCard" class="card hidden">
+          <div class="top">
+            <img id="pillImg" alt="medicine image">
+            <div>
+              <h2 id="resultName"></h2>
+              <div id="riskBadge" class="badge">Risk</div>
+            </div>
+          </div>
+          <p id="purpose"></p>
+          <p id="uses"></p>
+          <p id="overuse" class="warning"></p>
+
+          <div id="organs" class="organs"></div>
+
+          <div id="alerts" class="alerts"></div>
+
+          <details>
+            <summary>Sources & Trust</summary>
+            <ul>
+              <li><a href="https://www.who.int" target="_blank">World Health Organization (WHO)</a></li>
+              <li><a href="https://www.fda.gov" target="_blank">U.S. Food & Drug Administration (FDA)</a></li>
+            </ul>
+          </details>
+
+          <div class="disclaimer">
+            <strong>Disclaimer:</strong> MediTruth is educational only. It does not diagnose, prescribe, or replace your doctor.
+          </div>
+        </div>
+
+        <div id="notFound" class="card hidden">
+          <h3>Medicine not found</h3>
+          <p>We couldn't find that medicine in our verified database. Please check the spelling or consult your healthcare provider.</p>
+        </div>
+
+        <!-- Paracetamol Card with Controller Button -->
+        <div class="card med-card">
+          <div class="med-row">
+            <div class="med-item">
+              <h4>Medicine</h4>
+              <p>Details removed. Use the Controller to create and manage certified medicine records.</p>
+            </div>
+            <div class="med-action">
+              <button id="controllerBtn" class="btn primary">Controller</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <!-- Password modal for Controller -->
+  <div id="pwModal" class="modal hidden">
+    <div class="modal-content">
+      <h4>🔐 Controller Password</h4>
+      <form id="pwForm" style="margin: 16px 0;">
+        <input id="pwField" type="password" placeholder="Enter password">
+      </form>
+      <div class="row">
+        <button id="pwSubmit" class="btn primary">Submit</button>
+        <button id="pwCancel" class="btn ghost">Cancel</button>
+      </div>
+      <p class="muted" style="text-align: center; margin-top: 12px;">Hint: <strong>2334</strong></p>
+    </div>
+  </div>
+
+  <footer>
+    <small>Designed for clarity — simple language and large-text options available.</small>
+  </footer>
+
+  <script src="app.js"></script>
+  <script>
+    // Client-side localStorage database implementation
+    // Database key format: "user_<phoneNumber>"
+    // Current user tracking: "currentUser" (stores phone number or "guest")
+
+    document.addEventListener('DOMContentLoaded', function() {
+      const loginForm = document.getElementById('loginForm');
+      const nameInput = document.getElementById('name');
+      const phoneInput = document.getElementById('phone');
+      const guestBtn = document.getElementById('guestBtn');
+      const profileName = document.getElementById('profileName');
+      const pwModal = document.getElementById('pwModal');
+      const pwSubmit = document.getElementById('pwSubmit');
+      const pwCancel = document.getElementById('pwCancel');
+      const pwField = document.getElementById('pwField');
+      const logoutBtn = document.getElementById('logoutBtn');
+
+      // Input validation helpers
+      function validateName(value) {
+        return /^[a-zA-Z\s]+$/.test(value);
+      }
+
+      function validatePhone(value) {
+        return /^[0-9]{10}$/.test(value);
+      }
+
+      // Restrict name input to letters and spaces
+      if (nameInput) {
+        nameInput.addEventListener('input', function(e) {
+          let value = e.target.value;
+          let filtered = value.replace(/[^a-zA-Z\s]/g, '');
+          if (value !== filtered) {
+            e.target.value = filtered;
+          }
+        });
+      }
+
+      // Restrict phone input to digits only
+      if (phoneInput) {
+        phoneInput.addEventListener('input', function(e) {
+          let value = e.target.value;
+          let filtered = value.replace(/[^0-9]/g, '');
+          if (filtered.length > 10) {
+            filtered = filtered.substring(0, 10);
+          }
+          e.target.value = filtered;
+        });
+      }
+
+      // Database layer
+      const DB = {
+        // Get or create user record by phone number
+        getOrCreateUser: function(name, phone) {
+          const userKey = 'user_' + phone;
+          let user = localStorage.getItem(userKey);
+          
+          if (!user) {
+            // Create new user record
+            const newUser = {
+              name: name,
+              phone: phone,
+              medicines: {},
+              createdAt: new Date().toISOString()
+            };
+            localStorage.setItem(userKey, JSON.stringify(newUser));
+            return newUser;
+          }
+          
+          return JSON.parse(user);
+        },
+
+        // Get current user data
+        getCurrentUser: function() {
+          const currentUser = localStorage.getItem('currentUser');
+          if (!currentUser || currentUser === 'guest') {
+            return null;
+          }
+          const userKey = 'user_' + currentUser;
+          const userData = localStorage.getItem(userKey);
+          return userData ? JSON.parse(userData) : null;
+        },
+
+        // Set current logged-in user
+        setCurrentUser: function(phoneNumber) {
+          localStorage.setItem('currentUser', phoneNumber);
+        },
+
+        // Clear current user (logout/guest)
+        clearCurrentUser: function() {
+          localStorage.setItem('currentUser', 'guest');
+        },
+
+        // Add medicine to user
+        addMedicine: function(phoneNumber, medicineName, details, source) {
+          const userKey = 'user_' + phoneNumber;
+          const user = localStorage.getItem(userKey);
+          
+          if (!user) return false;
+          
+          const userData = JSON.parse(user);
+          const key = medicineName.trim();
+          const norm = key.toLowerCase();
+          userData.medicines[norm] = {
+            displayName: key,
+            details: details,
+            source: source,
+            savedAt: new Date().toISOString()
+          };
+          
+          localStorage.setItem(userKey, JSON.stringify(userData));
+          return true;
+        },
+
+        // Get all medicines for user
+        getMedicines: function(phoneNumber) {
+          const userKey = 'user_' + phoneNumber;
+          const user = localStorage.getItem(userKey);
+          
+          if (!user) return {};
+          
+          const userData = JSON.parse(user);
+          return userData.medicines || {};
+        },
+
+        // Delete medicine from user
+        deleteMedicine: function(phoneNumber, medicineName) {
+          const userKey = 'user_' + phoneNumber;
+          const user = localStorage.getItem(userKey);
+          
+          if (!user) return false;
+          
+          const userData = JSON.parse(user);
+          const norm = (medicineName || '').trim().toLowerCase();
+          delete userData.medicines[norm];
+          
+          localStorage.setItem(userKey, JSON.stringify(userData));
+          return true;
+        }
+      };
+
+      // Update profile display
+      function updateProfileDisplay() {
+        const currentUser = DB.getCurrentUser();
+        if (currentUser && currentUser.name) {
+          profileName.innerHTML = '<strong>' + currentUser.name + '</strong>';
+        } else {
+          profileName.innerHTML = '<strong>Guest</strong>';
+        }
+      }
+
+      // If controller recently saved a medicine, try to show it (verification)
+      (function checkLastSaved() {
+        try {
+          const last = localStorage.getItem('lastSavedMedicine');
+          if (!last) return;
+
+          // Prefer showing global shared medicine (controller-published)
+          try {
+            const global = JSON.parse(localStorage.getItem('global_medicines') || '{}');
+            const gmed = global[last];
+            if (gmed) {
+              const resultCard = document.getElementById('resultCard');
+              const notFound = document.getElementById('notFound');
+              if (resultCard) resultCard.classList.remove('hidden');
+              if (notFound) notFound.classList.add('hidden');
+
+              const resultName = document.getElementById('resultName');
+              const purpose = document.getElementById('purpose');
+              const alerts = document.getElementById('alerts');
+              if (resultName) resultName.textContent = gmed.displayName || last;
+              if (purpose) purpose.textContent = gmed.details || '';
+              if (alerts) alerts.innerHTML = '<small>Source: ' + (gmed.source || 'Shared') + '</small>';
+
+              localStorage.removeItem('lastSavedMedicine');
+              localStorage.removeItem('lastSavedPhone');
+              return;
+            }
+          } catch (err) {
+            console.warn('Error reading global_medicines', err);
+          }
+
+          // Fallback: show for current user if present
+          const lastPhone = localStorage.getItem('lastSavedPhone');
+          const currentUser = DB.getCurrentUser();
+          if (!currentUser) return;
+          if (lastPhone && String(lastPhone) !== String(currentUser.phone)) return;
+
+          const medicines = DB.getMedicines(currentUser.phone);
+          const med = medicines[last];
+          if (med) {
+            const resultCard = document.getElementById('resultCard');
+            const notFound = document.getElementById('notFound');
+            if (resultCard) resultCard.classList.remove('hidden');
+            if (notFound) notFound.classList.add('hidden');
+
+            const resultName = document.getElementById('resultName');
+            const purpose = document.getElementById('purpose');
+            const alerts = document.getElementById('alerts');
+            if (resultName) resultName.textContent = med.displayName || last;
+            if (purpose) purpose.textContent = med.details || '';
+            if (alerts) alerts.innerHTML = '<small>Source: ' + (med.source || 'User') + '</small>';
+
+            localStorage.removeItem('lastSavedMedicine');
+            localStorage.removeItem('lastSavedPhone');
+          }
+        } catch (err) {
+          console.warn('Error checking last saved medicine', err);
+        }
+      })();
+
+      // Login form submit
+      if (loginForm) {
+        loginForm.addEventListener('submit', function(e) {
+          e.preventDefault();
+          const name = nameInput.value.trim();
+          const phone = phoneInput.value.trim();
+          
+          // Validate inputs
+          if (!name) {
+            alert('Please enter your name (letters and spaces only)');
+            nameInput.focus();
+            return;
+          }
+
+          if (!validateName(name)) {
+            alert('Name must contain only letters and spaces');
+            nameInput.focus();
+            return;
+          }
+
+          if (!phone) {
+            alert('Please enter your phone number');
+            phoneInput.focus();
+            return;
+          }
+
+          if (!validatePhone(phone)) {
+            alert('Phone must contain only digits');
+            phoneInput.focus();
+            return;
+          }
+
+          if (phone.length !== 10) {
+            alert('Phone must be exactly 10 digits');
+            phoneInput.focus();
+            return;
+          }
+          
+          // Create or get user in database
+          DB.getOrCreateUser(name, phone);
+          // Set current user
+          DB.setCurrentUser(phone);
+          // Update UI
+          updateProfileDisplay();
+          // Navigate
+          document.getElementById('auth').classList.add('hidden');
+          document.getElementById('mainApp').classList.remove('hidden');
+          setupControllerButton();
+        });
+      }
+
+      // Continue as Guest
+      if (guestBtn) {
+        guestBtn.addEventListener('click', function() {
+          DB.clearCurrentUser();
+          updateProfileDisplay();
+          document.getElementById('auth').classList.add('hidden');
+          document.getElementById('mainApp').classList.remove('hidden');
+          setupControllerButton();
+        });
+      }
+
+      // Medicine lookup on main page (prevent default navigation)
+      const mainMedForm = document.getElementById('medForm');
+      if (mainMedForm) {
+        mainMedForm.addEventListener('submit', function(e) {
+          e.preventDefault();
+
+          const medNameInput = document.getElementById('medName');
+          const name = medNameInput && medNameInput.value.trim();
+          if (!name) {
+            alert('Please enter a medicine name to look up');
+            medNameInput && medNameInput.focus();
+            return;
+          }
+
+          const currentUser = DB.getCurrentUser();
+
+          // Allow lookup for signed-in users and guests by checking
+          // per-user storage first, then falling back to the global shared store.
+          const medicines = currentUser ? DB.getMedicines(currentUser.phone) : {};
+          const norm = name.toLowerCase();
+          let med = medicines[norm];
+          let fromGlobal = false;
+
+          if (!med) {
+            try {
+              const global = JSON.parse(localStorage.getItem('global_medicines') || '{}');
+              med = global[norm];
+              if (med) fromGlobal = true;
+            } catch (err) {
+              console.warn('Error reading global_medicines', err);
+            }
+          }
+
+          if (med) {
+            const displayName = med.displayName || name;
+            const resultCard = document.getElementById('resultCard');
+            const notFound = document.getElementById('notFound');
+
+            if (resultCard) resultCard.classList.remove('hidden');
+            if (notFound) notFound.classList.add('hidden');
+
+            const resultName = document.getElementById('resultName');
+            const purpose = document.getElementById('purpose');
+            const alerts = document.getElementById('alerts');
+
+            if (resultName) resultName.textContent = displayName;
+            if (purpose) purpose.textContent = med.details || '';
+            if (alerts) alerts.innerHTML = '<small>Source: ' + (med.source || (fromGlobal ? 'Shared' : 'User')) + '</small>';
+          } else {
+            // Show not found card
+            const resultCard = document.getElementById('resultCard');
+            const notFound = document.getElementById('notFound');
+            if (resultCard) resultCard.classList.add('hidden');
+            if (notFound) notFound.classList.remove('hidden');
+          }
+        });
+      }
+
+      // Setup Controller button
+      function setupControllerButton() {
+        const controllerBtn = document.getElementById('controllerBtn');
+        if (controllerBtn) {
+          controllerBtn.addEventListener('click', function() {
+            pwModal.classList.remove('hidden');
+            pwField.focus();
+          });
+        }
+      }
+
+      // Password modal cancel
+      if (pwCancel) {
+        pwCancel.addEventListener('click', function() {
+          pwModal.classList.add('hidden');
+          pwField.value = '';
+        });
+      }
+
+      // Password modal submit
+      if (pwSubmit) {
+        pwSubmit.addEventListener('click', function() {
+          const v = pwField.value;
+          if (v === '2334') {
+            pwModal.classList.add('hidden');
+            window.location.href = 'controller.html';
+          } else {
+            alert('Incorrect password');
+            pwField.value = '';
+          }
+        });
+      }
+
+      // Close modal on outside click
+      window.addEventListener('click', function(e) {
+        if (e.target === pwModal) {
+          pwModal.classList.add('hidden');
+          pwField.value = '';
+        }
+      });
+
+      // Logout button
+      if (logoutBtn) {
+        logoutBtn.addEventListener('click', function() {
+          DB.clearCurrentUser();
+          document.getElementById('mainApp').classList.add('hidden');
+          document.getElementById('auth').classList.remove('hidden');
+          document.getElementById('name').value = '';
+          document.getElementById('phone').value = '';
+          updateProfileDisplay();
+        });
+      }
+
+      // Initialize on page load
+      updateProfileDisplay();
+
+      // Expose DB globally for controller page
+      window.DB = DB;
+    });
+  </script>
+</body>
+</html>

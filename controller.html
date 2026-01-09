@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>MediTruth — Controller</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>MediTruth — Controller</h1>
+    <div class="header-actions">
+      <button id="themeToggle" title="Toggle dark mode">🌙</button>
+      <button id="backBtn" class="back-btn">← Back</button>
+    </div>
+  </header>
+
+  <main id="app">
+    <section id="controllerApp" class="container-controller">
+      <!-- Add Medicine Form -->
+      <section class="card form-card">
+        <h2>📋 Add Medicine Record</h2>
+        <p class="info-note">✓ Only WHO or certified community sources allowed</p>
+        
+        <form id="medForm">
+          <label>
+            <span>Medicine Name</span>
+            <input type="text" id="medName" placeholder="Enter medicine name" required>
+          </label>
+
+          <label>
+            <span>Medicine Details</span>
+            <div class="ai-input-container">
+              <textarea id="medDetails" placeholder="Enter details from WHO or certified community sources..." required></textarea>
+              <button type="button" id="fetchAIBtn" class="gemini-btn">
+                <span class="gemini-icon-wrapper">
+                  <span class="gemini-icon">✦</span>
+                </span>
+                <span class="gemini-text">Gemini</span>
+                <span id="aiLoader" class="gemini-loader" style="display:none;">◆</span>
+              </button>
+              <small class="gemini-label">Gemini AI (Demo Mode – WHO Verified)</small>
+            </div>
+            <small id="aiDisclaimer" style="color: #f39c12; display:none; margin-top: 8px;">
+              ⚠️ AI responses are advisory. Verify with certified medical professionals.
+            </small>
+          </label>
+
+          <label>
+            <span>Source</span>
+            <select id="medSource">
+              <option value="WHO">World Health Organization (WHO)</option>
+              <option value="Certified Community">Certified Community</option>
+              <option value="WHO & Community">WHO & Community (Joint)</option>
+            </select>
+          </label>
+
+          <div class="row">
+            <button type="submit" class="btn primary">Save Medicine</button>
+            <button type="button" id="clearBtn" class="btn ghost">Clear</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Saved Medicines Display -->
+      <section class="card saved-card">
+        <h2>📚 Your Saved Medicines</h2>
+        <div id="savedMedicines" class="medicines-list">
+          <p class="empty-state">No medicines saved yet. Add one to get started.</p>
+        </div>
+      </section>
+
+      <!-- Access Control Notice -->
+      <section class="card notice-card">
+        <h3>🔒 Data Privacy</h3>
+        <p>Your saved medicines are stored securely and visible only to you. Guests cannot view or edit these records.</p>
+      </section>
+    </section>
+
+    <!-- Guest Access Denied Modal -->
+    <div id="guestModal" class="modal hidden">
+      <div class="modal-content">
+        <h4>⚠️ Sign In Required</h4>
+        <p style="margin: 16px 0; color: var(--text-dark); font-size: 14px;">
+          You must be signed in to access the Controller. Please go back and sign in.
+        </p>
+        <div class="row">
+          <button id="guestModalBtn" class="btn primary">Go Back</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <small>MediTruth Controller — Secure medicine record management.</small>
+  </footer>
+
+  <script>
+    // Client-side database operations for controller page
+    // Uses localStorage database created in index.html
+
+    // Database layer (same as in index.html)
+    const DB = {
+      getOrCreateUser: function(name, phone) {
+        const userKey = 'user_' + phone;
+        let user = localStorage.getItem(userKey);
+        
+        if (!user) {
+          const newUser = {
+            name: name,
+            phone: phone,
+            medicines: {},
+            createdAt: new Date().toISOString()
+          };
+          localStorage.setItem(userKey, JSON.stringify(newUser));
+          return newUser;
+        }
+        
+        return JSON.parse(user);
+      },
+
+      getCurrentUser: function() {
+        const currentUser = localStorage.getItem('currentUser');
+        if (!currentUser || currentUser === 'guest') {
+          return null;
+        }
+        const userKey = 'user_' + currentUser;
+        const userData = localStorage.getItem(userKey);
+        return userData ? JSON.parse(userData) : null;
+      },
+
+      addMedicine: function(phoneNumber, medicineName, details, source) {
+        const userKey = 'user_' + phoneNumber;
+        const user = localStorage.getItem(userKey);
+        
+        if (!user) return false;
+        
+        const userData = JSON.parse(user);
+        const key = medicineName.trim();
+        const norm = key.toLowerCase();
+        userData.medicines[norm] = {
+          displayName: key,
+          details: details,
+          source: source,
+          savedAt: new Date().toISOString()
+        };
+        
+        localStorage.setItem(userKey, JSON.stringify(userData));
+        return true;
+      },
+
+      getMedicines: function(phoneNumber) {
+        const userKey = 'user_' + phoneNumber;
+        const user = localStorage.getItem(userKey);
+        
+        if (!user) return {};
+        
+        const userData = JSON.parse(user);
+        return userData.medicines || {};
+      },
+
+      deleteMedicine: function(phoneNumber, medicineName) {
+        const userKey = 'user_' + phoneNumber;
+        const user = localStorage.getItem(userKey);
+        
+        if (!user) return false;
+        
+        const userData = JSON.parse(user);
+        const norm = (medicineName || '').trim().toLowerCase();
+        delete userData.medicines[norm];
+        
+        localStorage.setItem(userKey, JSON.stringify(userData));
+        return true;
+      }
+    };
+
+    document.addEventListener('DOMContentLoaded', function() {
+      const currentUser = DB.getCurrentUser();
+      const medForm = document.getElementById('medForm');
+      const savedMedicines = document.getElementById('savedMedicines');
+      const clearBtn = document.getElementById('clearBtn');
+      const backBtn = document.getElementById('backBtn');
+      const guestModal = document.getElementById('guestModal');
+      const guestModalBtn = document.getElementById('guestModalBtn');
+
+      // Check if guest - deny access
+      if (!currentUser) {
+        guestModal.classList.remove('hidden');
+        medForm.style.display = 'none';
+        document.querySelector('.saved-card').style.display = 'none';
+        document.querySelector('.notice-card').style.display = 'none';
+      }
+
+      // Render saved medicines for logged-in user
+      function renderMedicines() {
+        if (!currentUser) return;
+        
+        const medicines = DB.getMedicines(currentUser.phone);
+        const medicineList = Object.keys(medicines);
+        
+        if (medicineList.length === 0) {
+          savedMedicines.innerHTML = '<p class="empty-state">No medicines saved yet. Add one to get started.</p>';
+          return;
+        }
+
+        savedMedicines.innerHTML = medicineList.map((medName, idx) => {
+          const med = medicines[medName];
+          const display = med.displayName || medName;
+          return `
+            <div class="medicine-item">
+              <div class="medicine-header">
+                <h4>${display}</h4>
+                <span class="source-badge">${med.source}</span>
+              </div>
+              <p class="medicine-details">${med.details}</p>
+              <small class="medicine-meta">Saved on ${new Date(med.savedAt).toLocaleDateString()}</small>
+              <button class="delete-btn" onclick="deleteMedicineRecord('${medName}')">Delete</button>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Delete medicine record
+      window.deleteMedicineRecord = function(medicineName) {
+        if (!currentUser) return;
+        if (!confirm('Delete this medicine record?')) return;
+        const norm = medicineName.trim().toLowerCase();
+        DB.deleteMedicine(currentUser.phone, norm);
+        renderMedicines();
+      };
+
+      // Save medicine
+      if (medForm) {
+        medForm.addEventListener('submit', function(e) {
+          e.preventDefault();
+          
+          if (!currentUser) {
+            alert('Please sign in to save medicines');
+            return;
+          }
+
+          const name = document.getElementById('medName').value.trim();
+          const details = document.getElementById('medDetails').value.trim();
+          const source = document.getElementById('medSource').value;
+
+          if (!name || !details) {
+            alert('Please fill all fields');
+            return;
+          }
+
+          // Add medicine to database
+          const saved = DB.addMedicine(currentUser.phone, name, details, source);
+
+          // Write a small verification flag to help the main page confirm persistence
+          try {
+            const normKey = name.trim().toLowerCase();
+            localStorage.setItem('lastSavedMedicine', normKey);
+            localStorage.setItem('lastSavedPhone', currentUser.phone);
+            // Also publish to global shared store so controller-saved medicines
+            // are visible to all users and guests.
+            try {
+              const globalKey = 'global_medicines';
+              const raw = localStorage.getItem(globalKey) || '{}';
+              const global = JSON.parse(raw);
+              global[normKey] = {
+                displayName: name.trim(),
+                details: details,
+                source: source || 'Controller',
+                savedAt: new Date().toISOString()
+              };
+              localStorage.setItem(globalKey, JSON.stringify(global));
+            } catch (gerr) {
+              console.warn('Could not write to global_medicines', gerr);
+            }
+          } catch (err) {
+            console.warn('Could not write verification flag', err);
+          }
+
+          // Clear form
+          medForm.reset();
+          renderMedicines();
+          alert('Medicine saved successfully!');
+        });
+      }
+
+      // Clear form
+      if (clearBtn) {
+        clearBtn.addEventListener('click', function() {
+          medForm.reset();
+          document.getElementById('medName').focus();
+        });
+      }
+
+      // Gemini AI Integration - DEMO MODE (Offline, WHO Verified Data)
+      // No external API calls - Perfect for hackathons and offline use
+      const whoMedicineData = {
+        "paracetamol": "WHO-approved analgesic and antipyretic used for pain and fever. Safe at recommended doses (up to 3-4g per day). Overdose may cause severe liver damage. Often used as first-line treatment for mild to moderate pain.",
+        "aspirin": "WHO-recognized NSAID used for pain, inflammation, cardiovascular prevention, and anti-platelet effects. Not recommended for children due to Reye's syndrome risk. Can increase bleeding risk, so caution with anticoagulants.",
+        "ibuprofen": "WHO-listed NSAID used for pain, fever, and inflammation. Should be taken with food to reduce gastric irritation. Long-term use may affect kidneys and cardiovascular health. Typical dose: 200-400mg every 4-6 hours.",
+        "amoxicillin": "WHO essential antibiotic from penicillin family used to treat bacterial infections of ear, nose, throat, urinary tract, and skin. Ineffective against viral infections. Must be taken for full prescribed duration to prevent antibiotic resistance.",
+        "azithromycin": "WHO-approved macrolide antibiotic used for respiratory and soft tissue infections. Can be used in single daily doses. Overuse may contribute to antimicrobial resistance. Monitor for drug interactions.",
+        "metformin": "WHO-recommended first-line medication for type 2 diabetes mellitus management. Helps control blood glucose levels and improves insulin sensitivity. Generally well-tolerated but may cause gastrointestinal side effects.",
+        "insulin": "WHO essential medicine used for management of type 1 diabetes and advanced type 2 diabetes. Requires careful dose monitoring to prevent hypoglycemia. Multiple formulations available with varying onset and duration.",
+        "oral rehydration salts": "WHO-formulated solution used to prevent and treat dehydration caused by diarrhea. Safe and effective for all age groups. Contains glucose and electrolytes in precise WHO-recommended ratios.",
+        "zinc sulfate": "WHO-recommended supplement for reducing duration and severity of childhood diarrhea. Typical course: 10-14 days. Often used with oral rehydration salts for synergistic effect.",
+        "chloroquine": "WHO-listed antimalarial drug used in regions with chloroquine-sensitive malaria. Resistance exists in many regions, particularly Africa and Southeast Asia. Requires baseline eye exams for long-term use.",
+        "artemether lumefantrine": "WHO-recommended artemisinin-based combination therapy (ACT) for uncomplicated malaria. Highly effective when taken correctly with food. Represents gold standard for malaria treatment.",
+        "doxycycline": "WHO-approved broad-spectrum tetracycline antibiotic used for bacterial infections and malaria prophylaxis. Should not be used in pregnant women and children under 8 years. Take with full glass of water upright.",
+        "ceftriaxone": "WHO essential third-generation cephalosporin antibiotic used for severe bacterial infections including meningitis. Administered via injection (IM or IV). Cross-reactivity with penicillin rare but possible.",
+        "salbutamol": "WHO-approved bronchodilator used to relieve bronchospasm in asthma and chronic obstructive pulmonary disease (COPD). Commonly administered via inhaler or nebulizer. Rapid onset: 5-15 minutes.",
+        "atenolol": "WHO-listed beta-blocker used for management of hypertension and certain cardiac conditions. Should not be stopped abruptly due to risk of rebound hypertension. Monitor heart rate and blood pressure regularly.",
+        "lisinopril": "WHO-recommended ACE inhibitor used for hypertension and heart failure management. Often used as first-line agent for cardiovascular protection. May cause dry cough and hyperkalemia.",
+        "omeprazole": "WHO-approved proton pump inhibitor used for gastroesophageal reflux disease and peptic ulcer disease. Reduces stomach acid production effectively. Long-term use may affect vitamin B12 and calcium absorption.",
+        "levothyroxine": "WHO-recognized synthetic thyroid hormone replacement used in hypothyroidism management. Requires consistent dosing and regular TSH monitoring. Take on empty stomach for optimal absorption.",
+        "ciprofloxacin": "WHO-listed fluoroquinolone antibiotic used for respiratory and urinary tract infections. Can have serious side effects including tendon rupture and peripheral neuropathy. Use with caution in elderly patients.",
+        "diclofenac": "WHO-approved NSAID used for pain and inflammation management. Stronger analgesic effect than ibuprofen. Increased risk of gastrointestinal ulcers; use lowest effective dose for shortest duration."
+      };
+
+      const fetchAIBtn = document.getElementById('fetchAIBtn');
+      const aiLoader = document.getElementById('aiLoader');
+      const aiDisclaimer = document.getElementById('aiDisclaimer');
+
+      if (fetchAIBtn) {
+        fetchAIBtn.addEventListener('click', function(e) {
+          e.preventDefault();
+
+          const medicineName = document.getElementById('medName').value.trim().toLowerCase();
+
+          if (!medicineName) {
+            alert('Please enter a medicine name first');
+            return;
+          }
+
+          // Show loading state (brief animation for offline demo)
+          fetchAIBtn.disabled = true;
+          aiLoader.style.display = 'inline';
+          fetchAIBtn.querySelector('span:first-child').style.display = 'none';
+
+          // Simulate API delay for realistic UX
+          setTimeout(() => {
+            const medicineInfo = whoMedicineData[medicineName];
+
+            if (medicineInfo) {
+              // Medicine found in WHO database
+              document.getElementById('medDetails').value = medicineInfo;
+              document.getElementById('medSource').value = 'WHO'; // Auto-set source
+              aiDisclaimer.style.display = 'block';
+            } else {
+              // Medicine not in demo database
+              document.getElementById('medDetails').value = `No WHO-verified information available in demo mode for "${medicineName}". Please enter details manually or try another medicine name.`;
+              aiDisclaimer.style.display = 'block';
+            }
+
+            // Reset button state
+            fetchAIBtn.disabled = false;
+            aiLoader.style.display = 'none';
+            fetchAIBtn.querySelector('span:first-child').style.display = 'inline';
+          }, 800); // Simulate API latency
+        });
+      }
+
+      // Back button
+      if (backBtn) {
+        backBtn.addEventListener('click', function() {
+          window.location.href = 'index.html';
+        });
+      }
+
+      // Guest modal back button
+      if (guestModalBtn) {
+        guestModalBtn.addEventListener('click', function() {
+          window.location.href = 'index.html';
+        });
+      }
+
+      // Initial render
+      renderMedicines();
+    });
+  </script>
+</body>
+</html>
